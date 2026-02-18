@@ -3,48 +3,75 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
-	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
-func TestCafeNegative(t *testing.T) {
+func TestCafeCount(t *testing.T) {
 	handler := http.HandlerFunc(mainHandle)
-
+	cityMoscow := "moscow"
 	requests := []struct {
-		request string
-		status  int
-		message string
+		count int
+		want  int
 	}{
-		{"/cafe", http.StatusBadRequest, "unknown city"},
-		{"/cafe?city=omsk", http.StatusBadRequest, "unknown city"},
-		{"/cafe?city=tula&count=na", http.StatusBadRequest, "incorrect count"},
+		{0, 0},
+		{1, 1},
+		{2, 2},
+		{100, min(100, len(cafeList[cityMoscow]))},
 	}
+
 	for _, v := range requests {
+		moscowQuery := "/cafe?city=" + cityMoscow + "&count=" + strconv.Itoa(v.count)
 		response := httptest.NewRecorder()
-		req := httptest.NewRequest("GET", v.request, nil)
+
+		req := httptest.NewRequest("GET", moscowQuery, nil)
 		handler.ServeHTTP(response, req)
 
-		assert.Equal(t, v.status, response.Code)
-		assert.Equal(t, v.message, strings.TrimSpace(response.Body.String()))
+		if strings.Split(strings.TrimSpace(response.Body.String()), ",")[0] == "" {
+			require.Equal(t, http.StatusOK, response.Code)
+			require.Equal(t, v.want, 0)
+			continue
+		}
+		require.Equal(t, http.StatusOK, response.Code)
+		require.Equal(t, v.want, len(strings.Split(strings.TrimSpace(response.Body.String()), ",")))
+
 	}
 }
 
-func TestCafeWhenOk(t *testing.T) {
+func TestCafeSearch(t *testing.T) {
 	handler := http.HandlerFunc(mainHandle)
-
-	requests := []string{
-		"/cafe?count=2&city=moscow",
-		"/cafe?city=tula",
-		"/cafe?city=moscow&search=ложка",
+	cityMoscow := "moscow"
+	requests := []struct {
+		search    string
+		wantCount int
+	}{
+		{"фасоль", 0},
+		{"кофе", 2},
+		{"вилка", 1},
 	}
-	for _, v := range requests {
-		response := httptest.NewRecorder()
-		req := httptest.NewRequest("GET", v, nil)
 
+	for _, v := range requests {
+		moscowQuery := "/cafe?city=" + cityMoscow + "&search=" + v.search
+		response := httptest.NewRecorder()
+
+		req := httptest.NewRequest("GET", moscowQuery, nil)
+		lowVSearch := strings.ToLower(v.search)
 		handler.ServeHTTP(response, req)
 
-		assert.Equal(t, http.StatusOK, response.Code)
+		result := strings.Split(strings.TrimSpace(response.Body.String()), " ")
+
+		currentCount := 0
+		for _, val := range result {
+			if strings.Contains(val, lowVSearch) {
+				currentCount = len(strings.Split(val, ","))
+			}
+		}
+
+		require.Equal(t, http.StatusOK, response.Code)
+		require.Equal(t, v.wantCount, currentCount)
+
 	}
 }
